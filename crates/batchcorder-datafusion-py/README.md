@@ -17,6 +17,8 @@ compatibility table below.
 
 ```bash
 pip install batchcorder-datafusion "datafusion>=56,<57"
+# 56.x is not on PyPI yet; until it is:
+pip install batchcorder-datafusion "datafusion>=55,<56"
 ```
 
 ## Usage
