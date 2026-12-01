@@ -60,8 +60,8 @@ never re-syncs the virtual environment, and, once `.venv` exists, the
 PyO3 variables that let bare `cargo` share `maturin develop`'s build
 cache. Without direnv, export `UV_NO_SYNC=1` in your shell profile.
 
-Secrets such as `KATA_AUTH_TOKEN` go in `.envrc.secrets`, personal
-settings in `.envrc.user`; both are gitignored and loaded when present.
+Secrets go in `.envrc.secrets`, personal settings in `.envrc.user`;
+both are gitignored and loaded when present.
 
 ## 🧪 Testing
 
