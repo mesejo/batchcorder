@@ -2,10 +2,13 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 <batchcorder|batchcorder-datafusion> <major|minor|patch|X.Y.Z>"
+    echo "Usage: $0 <batchcorder|batchcorder-datafusion|crates> <major|minor|patch|X.Y.Z>"
     echo
-    echo "batchcorder-datafusion's major version is the DataFusion major it is"
-    echo "built on; move to a new DataFusion major with an explicit X.Y.Z."
+    echo "batchcorder-datafusion sets the wheel and the provider crate to one"
+    echo "version, whose major is the DataFusion major they are built on; move"
+    echo "to a new DataFusion major with an explicit X.Y.Z."
+    echo "crates sets batchcorder-core and batchcorder-pyo3 to one version; an"
+    echo "Arrow major change is a breaking change for them."
 }
 
 if [ $# -ne 2 ]; then
@@ -16,10 +19,12 @@ fi
 package="$1"
 bump="$2"
 
-# The Cargo package whose version is the wheel's version.
+# The Cargo packages that share the release's version; the first one's
+# version names the release.
 case "$package" in
-    batchcorder) crate=batchcorder ;;
-    batchcorder-datafusion) crate=batchcorder-datafusion-py ;;
+    batchcorder) crates=(batchcorder) ;;
+    batchcorder-datafusion) crates=(batchcorder-datafusion-py batchcorder-datafusion) ;;
+    crates) crates=(batchcorder-core batchcorder-pyo3) ;;
     *)
         echo "Error: unknown package '$package'"
         usage
@@ -41,12 +46,18 @@ esac
 echo "Step 1: Switching to upstream main..."
 git switch main && git pull
 
-# Step 2: Bump the version of the package's crate.  The root Cargo.toml is a
-# virtual workspace, so name the package explicitly.
+# Step 2: Bump the version of the package's crates.  The root Cargo.toml is a
+# virtual workspace, so name each package explicitly.  The first crate is
+# bumped as asked and the others are set to its new version, so they stay
+# equal even if they had drifted.  set-version also updates the version
+# requirements of path dependencies on them.
 echo "Step 2: Setting $package version ($bump)..."
-cargo set-version --package "$crate" "${set_version_args[@]}"
+cargo set-version --package "${crates[0]}" "${set_version_args[@]}"
 # pkgid prints e.g. path+file:///.../crates/batchcorder-py#batchcorder@0.1.4
-version_number=$(cargo pkgid --package "$crate" | sed 's/.*[@#]//')
+version_number=$(cargo pkgid --package "${crates[0]}" | sed 's/.*[@#]//')
+for crate in "${crates[@]:1}"; do
+    cargo set-version --package "$crate" "$version_number"
+done
 echo "New version: $version_number"
 
 # Step 3: Create a release branch
@@ -62,4 +73,10 @@ echo "Step 5: Pushing the new branch..."
 git push --set-upstream origin "release-$package-$version_number"
 
 echo "Release branch pushed.  After it merges, publish the GitHub release"
-echo "with tag $package-v$version_number."
+case "$package" in
+    batchcorder-datafusion)
+        echo "with tag batchcorder-datafusion-crate-v$version_number (the crate)"
+        echo "and/or batchcorder-datafusion-v$version_number (the wheel)."
+        ;;
+    *) echo "with tag $package-v$version_number." ;;
+esac
