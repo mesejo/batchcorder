@@ -216,8 +216,9 @@ Versioning rules:
 - The major version of `batchcorder-datafusion` is the DataFusion major it is
   built on. Moving to a new DataFusion major sets it explicitly
   (`bash scripts/build-release.sh batchcorder-datafusion 56.0.0`), together
-  with `SUPPORTED_HOSTS` and `DATAFUSION_MAJOR` in
-  `batchcorder_datafusion/_hosts.py` and the README compatibility table.
+  with the README compatibility table.  Also compare the fields of
+  `FFI_LogicalExtensionCodec` up to `version` between the two datafusion-ffi
+  majors: `check_ffi_version` reads `version` at this extension's offset.
 - A user-visible change in `crates/batchcorder-core` or
   `crates/batchcorder-pyo3` is compiled into both wheels, so release both
   packages. Such a change shows up in both release drafts.

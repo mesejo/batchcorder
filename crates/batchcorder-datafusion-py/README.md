@@ -61,9 +61,9 @@ the provider and the host must be built on the same one. The major version of
 |------------------------|------------|--------------------------------|-----------------|
 | 55.x                   | 55         | `>=55,<56`                     | `>=0.3,<0.4`    |
 
-Registering a `TeeTableProvider` with a host outside these ranges raises
-`RuntimeError`, naming the host version found and the range needed, before any
-data crosses the FFI boundary.
+Registering a `TeeTableProvider` with a host built on another DataFusion major
+fails before any data crosses the FFI boundary, with an error naming both
+majors.
 
 `batchcorder-datafusion` does not depend on the `batchcorder` package. The
 cache is compiled into its extension, and data enters through the Arrow C
