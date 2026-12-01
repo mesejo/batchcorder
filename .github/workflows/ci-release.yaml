@@ -6,7 +6,8 @@ name: ci-release
 #   crates-vX.Y.Z                        -> batchcorder-core and
 #                                           batchcorder-pyo3 (crates.io)
 #   batchcorder-datafusion-crate-vX.Y.Z  -> batchcorder-datafusion (crates.io)
-# so a release can never upload half of a two-project release.  The provider
+# so a release can never upload half of a two-project release (a crates
+# release that stops part-way is finished by re-running it).  The provider
 # crate has its own tag because it can ship before its wheel (whose host,
 # datafusion-python, may not be on that DataFusion major yet).
 
@@ -113,10 +114,22 @@ jobs:
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9  # v1.0.6
 
-      # One cargo publish for all of the tag's crates, so cargo orders them
-      # by dependency (core before pyo3).
+      # One crate at a time, in the dependency order release-package.sh
+      # gives (core before pyo3); cargo publish waits for each to reach the
+      # index.  A crates.io version can never be uploaded twice, so skip the
+      # ones already there: a re-run after a partial publish then finishes
+      # the release instead of failing on the first crate.
       - name: Publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           CRATES: ${{ needs.which.outputs.crates }}
-        run: cargo publish $(printf -- '-p %s ' $CRATES)
+        run: |
+          for crate in $CRATES; do
+            version=$(cargo pkgid --package "$crate" | sed 's/.*[@#]//')
+            if curl -sf -o /dev/null -A "ci-release ($GITHUB_REPOSITORY)" \
+                "https://crates.io/api/v1/crates/$crate/$version"; then
+              echo "$crate $version is already on crates.io; skipping"
+            else
+              cargo publish --package "$crate"
+            fi
+          done

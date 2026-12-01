@@ -223,7 +223,9 @@ environment. Each crate on crates.io has one for `ci-release.yaml` and the
 that exists, so the first version of a crate is published by hand with
 `cargo publish` and an API token. The `pypi` and `crates-io` environments only
 deploy from release tags, and a manual `ci-release.yaml` dispatch must run on
-a release tag whose package matches the one chosen; the `which` job checks
+a release tag whose package matches the one chosen (for a
+`batchcorder-datafusion-crate-v*` tag, choose `batchcorder-datafusion-crate`);
+the `which` job checks
 both before anything builds. The `testpypi` environment deploys from `main`
 and `release-*` branches, so `ci-pre-release.yaml` can test a release branch
 before its PR merges.
@@ -241,7 +243,9 @@ Versioning rules:
   are `0.x`).
 - A user-visible change in `crates/batchcorder-core` or
   `crates/batchcorder-pyo3` is compiled into both wheels, so release both
-  packages. Such a change shows up in both release drafts.
+  packages. Such a change shows up in both release drafts. If it changes the
+  public API of those crates, also release `crates` and then the
+  `batchcorder-datafusion` crate, which depends on `batchcorder-core`.
 
 ## 🛑 Boundaries
 

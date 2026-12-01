@@ -71,4 +71,5 @@ for crate in "${versioned[@]}"; do
 done
 
 echo "package=$package"
-echo "crates=${crates[*]}"
+# `-`: bash before 4.4 (macOS /bin/bash) treats an empty array as unset.
+echo "crates=${crates[*]-}"
