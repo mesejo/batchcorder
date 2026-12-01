@@ -1,10 +1,13 @@
 [package]
 name = "batchcorder-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Replayable memory/disk cache for read-once Arrow record-batch streams"
 license = "Apache-2.0"
-publish = false
+repository = "https://github.com/mesejo/batchcorder"
+readme = "README.md"
+keywords = ["arrow", "cache", "stream", "replay"]
+categories = ["data-structures", "caching"]
 
 [dependencies]
 arrow-array = { workspace = true }

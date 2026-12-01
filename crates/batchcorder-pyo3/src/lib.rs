@@ -7,11 +7,11 @@
 //!
 //! Raw CPython FFI is used instead of PyO3's safe wrappers because:
 //!  - `py.detach(f)` requires `F: Ungil`, which forbids reacquiring the GIL
-//!    inside `f`.  [`PyUpstream::next_batch`] needs to reacquire it.
+//!    inside `f`.  `PyUpstream::next_batch` needs to reacquire it.
 //!  - `Python::with_gil()` was removed in PyO3 0.28.
 //!
 //! Safety contract: [`without_gil`] saves the thread state and restores it on
-//! drop; [`with_gil_acquired`] ensures/releases via
+//! drop; `with_gil_acquired` ensures/releases via
 //! `PyGILState_Ensure/Release`.  All helpers are no-ops under the
 //! free-threaded build (`Py_GIL_DISABLED`).
 
@@ -94,7 +94,7 @@ pub fn without_gil<T, F: FnOnce() -> T>(_py: Python<'_>, f: F) -> T {
 }
 
 /// Run `f` holding the GIL, acquiring it if this thread does not hold it.
-pub fn with_gil_acquired<T, F: FnOnce() -> T>(f: F) -> T {
+pub(crate) fn with_gil_acquired<T, F: FnOnce() -> T>(f: F) -> T {
     #[cfg(not(Py_GIL_DISABLED))]
     {
         struct ReleaseGuard(pyo3::ffi::PyGILState_STATE);
@@ -124,7 +124,7 @@ pub fn with_gil_acquired<T, F: FnOnce() -> T>(f: F) -> T {
 /// `PyGILState_Ensure` (a no-op re-entry if already held) and then release
 /// it fully with `PyEval_SaveThread`.  The core calls this with no cache lock
 /// held, so blocking in `PyGILState_Ensure` here cannot deadlock.
-pub fn wait_without_gil(wait: &mut dyn FnMut()) {
+pub(crate) fn wait_without_gil(wait: &mut dyn FnMut()) {
     #[cfg(not(Py_GIL_DISABLED))]
     {
         // SAFETY: only reads this thread's GIL-state slot; valid on any
@@ -161,12 +161,12 @@ pub fn wait_without_gil(wait: &mut dyn FnMut()) {
 /// in Python (e.g. a pyarrow reader over a generator), so every pull holds
 /// the GIL.  Readers call `next_batch` with the GIL released, so this
 /// reacquires it rather than assuming it is held.
-pub struct PyUpstream(ArrowArrayStreamReader);
+pub(crate) struct PyUpstream(ArrowArrayStreamReader);
 
 impl PyUpstream {
     /// Wrap a stream imported from Python, e.g. the `reader` argument of a
     /// constructor taking `PyArrowType<ArrowArrayStreamReader>`.
-    pub fn new(reader: ArrowArrayStreamReader) -> Self {
+    pub(crate) fn new(reader: ArrowArrayStreamReader) -> Self {
         Self(reader)
     }
 }
@@ -180,7 +180,7 @@ impl Upstream for PyUpstream {
 // ── cache construction ───────────────────────────────────────────────────────
 
 /// Build a [`StreamCache`] over a stream imported from Python, the way both
-/// extensions' constructors do: a GIL-reacquiring [`PyUpstream`], the
+/// extensions' constructors do: a GIL-reacquiring `PyUpstream`, the
 /// GIL-releasing wait hook, and the GIL released while the disk tier is
 /// created.  Callers parse and validate their arguments first, so argument
 /// errors keep each constructor's own precedence.

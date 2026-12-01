@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "batchcorder-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "batchcorder-datafusion"
-version = "0.1.0"
+version = "55.0.0"
 dependencies = [
  "async-trait",
  "batchcorder-core",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "batchcorder-pyo3"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arrow-array",
  "arrow-pyarrow",
