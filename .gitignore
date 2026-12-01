@@ -102,3 +102,6 @@ coverage.lcov
 .scratch/
 # roborev snapshots
 /.roborev/
+# kata workspace binding and per-machine overrides (personal tooling)
+.kata.toml
+.kata.local.toml
