@@ -54,15 +54,22 @@ uv run maturin develop --uv -m crates/batchcorder-datafusion-py/Cargo.toml
 
 ### Environment variables
 
-Set `UV_NO_SYNC=1` in your shell so that `uv run` never re-syncs the
-virtual environment on every invocation:
+The tracked `.envrc` sets them with [direnv](https://direnv.net/): run
+`direnv allow` once per checkout. It sets `UV_NO_SYNC=1`, so `uv run`
+never re-syncs the virtual environment, and, once `.venv` exists, the
+PyO3 variables that let bare `cargo` share `maturin develop`'s build
+cache.
+
+Secrets go in `.envrcs/.envrc.secrets` (gitignored), created from its
+template; the template says which token kata needs. Personal settings go
+in `.envrcs/.envrc.user` (also gitignored). A linked worktree reads both
+from the main checkout.
 
 ```bash
-export UV_NO_SYNC=1
+install -m 600 .envrcs/.envrc.secrets.template .envrcs/.envrc.secrets
 ```
 
-Add this to your shell profile (`.bashrc`, `.zshrc`, etc.) to make it
-permanent for this project.
+Without direnv, export `UV_NO_SYNC=1` in your shell profile.
 
 ## 🧪 Testing
 

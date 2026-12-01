@@ -83,7 +83,9 @@ docs/source/_autoapi/
 
 .direnv/
 
-.envrc
+# Personal direnv files; the root .envrc and the templates are tracked.
+.envrcs/.envrc.secrets
+.envrcs/.envrc.user
 
 !crates/batchcorder-py/src/bin
 
