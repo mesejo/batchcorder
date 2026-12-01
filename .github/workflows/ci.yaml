@@ -398,6 +398,15 @@ jobs:
           --all-targets --all-features --
           -Dclippy::all -D warnings -Aclippy::redundant_closure
 
+      # The crates that go to crates.io. The datafusion filter covers all
+      # three (core and pyo3 are shared paths), and packaging each one and
+      # building it from its .crate catches manifest and path-dependency
+      # mistakes before a release does.
+      - name: Dry-run crates.io publish
+        run: >-
+          cargo publish --dry-run
+          -p batchcorder-core -p batchcorder-pyo3 -p batchcorder-datafusion
+
       - name: Build extension
         uses: PyO3/maturin-action@v1
         with:

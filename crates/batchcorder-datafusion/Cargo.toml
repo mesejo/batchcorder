@@ -1,13 +1,16 @@
 [package]
 name = "batchcorder-datafusion"
-version = "0.1.0"
+version = "55.0.0"
 edition = "2024"
 description = "DataFusion TableProvider that tees one read-once Arrow stream to every scan in a query"
 license = "Apache-2.0"
-publish = false
+repository = "https://github.com/mesejo/batchcorder"
+readme = "README.md"
+keywords = ["datafusion", "arrow", "cache", "stream"]
+categories = ["database"]
 
 [dependencies]
-batchcorder-core = { path = "../batchcorder-core" }
+batchcorder-core = { path = "../batchcorder-core", version = "0.2" }
 
 # Pinned to the DataFusion major whose Arrow major matches the workspace (59).
 # Default features are off: the provider needs only the catalog and physical

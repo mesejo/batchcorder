@@ -1,13 +1,16 @@
 [package]
 name = "batchcorder-pyo3"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "PyO3 glue shared by batchcorder's Python extensions"
 license = "Apache-2.0"
-publish = false
+repository = "https://github.com/mesejo/batchcorder"
+readme = "README.md"
+keywords = ["arrow", "pyo3", "python", "cache"]
+categories = ["api-bindings"]
 
 [dependencies]
-batchcorder-core = { path = "../batchcorder-core" }
+batchcorder-core = { path = "../batchcorder-core", version = "0.2" }
 pyo3 = { workspace = true }
 arrow-array = { workspace = true, features = ["ffi"] }
 arrow-schema = { workspace = true }
