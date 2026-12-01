@@ -58,18 +58,10 @@ The tracked `.envrc` sets them with [direnv](https://direnv.net/): run
 `direnv allow` once per checkout. It sets `UV_NO_SYNC=1`, so `uv run`
 never re-syncs the virtual environment, and, once `.venv` exists, the
 PyO3 variables that let bare `cargo` share `maturin develop`'s build
-cache.
+cache. Without direnv, export `UV_NO_SYNC=1` in your shell profile.
 
-Secrets go in `.envrcs/.envrc.secrets` (gitignored), created from its
-template; the template says which token kata needs. Personal settings go
-in `.envrcs/.envrc.user` (also gitignored). A linked worktree reads both
-from the main checkout.
-
-```bash
-install -m 600 .envrcs/.envrc.secrets.template .envrcs/.envrc.secrets
-```
-
-Without direnv, export `UV_NO_SYNC=1` in your shell profile.
+Secrets such as `KATA_AUTH_TOKEN` go in `.envrc.secrets`, personal
+settings in `.envrc.user`; both are gitignored and loaded when present.
 
 ## 🧪 Testing
 
