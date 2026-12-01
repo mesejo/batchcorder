@@ -179,48 +179,73 @@ cargo install cargo-edit
 
 ### Release Process
 
-`batchcorder` and `batchcorder-datafusion` are released independently. Use
-the release script, passing the package and the bump type (or an explicit
+Four things are released independently, each by its own tag:
+
+| package | what it publishes | tag |
+|---|---|---|
+| `batchcorder` | the `batchcorder` wheel (PyPI) | `batchcorder-vX.Y.Z` |
+| `batchcorder-datafusion` | the `batchcorder-datafusion` wheel (PyPI) | `batchcorder-datafusion-vX.Y.Z` |
+| `batchcorder-datafusion` | the `batchcorder-datafusion` crate (crates.io) | `batchcorder-datafusion-crate-vX.Y.Z` |
+| `crates` | the `batchcorder-core` and `batchcorder-pyo3` crates (crates.io) | `crates-vX.Y.Z` |
+
+Use the release script, passing the package and the bump type (or an explicit
 version):
 
 ```bash
 bash scripts/build-release.sh batchcorder <major|minor|patch>
 bash scripts/build-release.sh batchcorder-datafusion <major|minor|patch|X.Y.Z>
+bash scripts/build-release.sh crates <major|minor|patch|X.Y.Z>
 ```
 
 This will:
 1. Switch to upstream `main` and pull the latest changes
-2. Bump the version of the package's crate (`crates/batchcorder-py` or
-   `crates/batchcorder-datafusion-py`) using `cargo set-version`
+2. Bump the version of the package's crates using `cargo set-version`:
+   `crates/batchcorder-py`; `crates/batchcorder-datafusion-py` and
+   `crates/batchcorder-datafusion` together; or `crates/batchcorder-core` and
+   `crates/batchcorder-pyo3` together
 3. Create a `release-<package>-<version>` branch
 4. Commit the version change
 5. Push the branch to upstream
 
-After the release PR merges, publish the package's draft GitHub release
-with the tag `<package>-v<version>` (for example `batchcorder-v0.2.0` or
-`batchcorder-datafusion-v55.0.1`). The tag selects the package that
-`ci-release.yaml` builds and uploads, and must match the crate version.
+After the release PR merges, publish a GitHub release with the tag from the
+table (for example `batchcorder-v0.2.0`, `batchcorder-datafusion-v55.0.1` or
+`crates-v0.2.0`). The tag selects what `ci-release.yaml` builds and uploads,
+and must match the version of every crate it covers. A `batchcorder-datafusion`
+release can publish the crate, the wheel or both: the crate can ship before
+the wheel, while datafusion-python is not yet on its DataFusion major.
 
-Uploads use PyPI trusted publishing; the workflows hold no API token. Each
-PyPI project (`batchcorder`, `batchcorder-datafusion`) has a trusted publisher
-for this repository, `ci-release.yaml` and the `pypi` GitHub environment; the
+Uploads use trusted publishing; the workflows hold no API token. Each PyPI
+project (`batchcorder`, `batchcorder-datafusion`) has a trusted publisher for
+this repository, `ci-release.yaml` and the `pypi` GitHub environment; the
 TestPyPI projects have one for `ci-pre-release.yaml` and the `testpypi`
-environment. The `pypi` environment only deploys from release tags, and a
-manual `ci-release.yaml` dispatch must run on a release tag whose package
-matches the one chosen; the `which` job checks both before any wheel builds.
-The `testpypi` environment deploys from `main` and `release-*` branches, so
-`ci-pre-release.yaml` can test a release branch before its PR merges.
+environment. Each crate on crates.io has one for `ci-release.yaml` and the
+`crates-io` environment. crates.io can only add a trusted publisher to a crate
+that exists, so the first version of a crate is published by hand with
+`cargo publish` and an API token. The `pypi` and `crates-io` environments only
+deploy from release tags, and a manual `ci-release.yaml` dispatch must run on
+a release tag whose package matches the one chosen (for a
+`batchcorder-datafusion-crate-v*` tag, choose `batchcorder-datafusion-crate`);
+the `which` job checks
+both before anything builds. The `testpypi` environment deploys from `main`
+and `release-*` branches, so `ci-pre-release.yaml` can test a release branch
+before its PR merges.
 
 Versioning rules:
-- The major version of `batchcorder-datafusion` is the DataFusion major it is
-  built on. Moving to a new DataFusion major sets it explicitly
-  (`bash scripts/build-release.sh batchcorder-datafusion 56.0.0`), together
-  with the README compatibility table.  Also compare the fields of
+- The major version of `batchcorder-datafusion`, wheel and crate alike, is the
+  DataFusion major it is built on. Moving to a new DataFusion major sets it
+  explicitly (`bash scripts/build-release.sh batchcorder-datafusion 56.0.0`),
+  together with the README compatibility table.  Also compare the fields of
   `FFI_LogicalExtensionCodec` up to `version` between the two datafusion-ffi
   majors: `check_ffi_version` reads `version` at this extension's offset.
+- `batchcorder-core` and `batchcorder-pyo3` share one version. Their public
+  API uses Arrow types, so a change of the workspace Arrow major is a breaking
+  change for them: release it as a breaking version (a minor bump while they
+  are `0.x`).
 - A user-visible change in `crates/batchcorder-core` or
   `crates/batchcorder-pyo3` is compiled into both wheels, so release both
-  packages. Such a change shows up in both release drafts.
+  packages. Such a change shows up in both release drafts. If it changes the
+  public API of those crates, also release `crates` and then the
+  `batchcorder-datafusion` crate, which depends on `batchcorder-core`.
 
 ## 🛑 Boundaries
 

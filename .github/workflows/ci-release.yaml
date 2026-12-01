@@ -1,9 +1,15 @@
 name: ci-release
 
 # Publishes one package per release.  The release tag names the package:
-#   batchcorder-vX.Y.Z             -> batchcorder
-#   batchcorder-datafusion-vX.Y.Z  -> batchcorder-datafusion
-# so a release can never upload half of a two-project release.
+#   batchcorder-vX.Y.Z                   -> the batchcorder wheel (PyPI)
+#   batchcorder-datafusion-vX.Y.Z        -> the batchcorder-datafusion wheel
+#   crates-vX.Y.Z                        -> batchcorder-core and
+#                                           batchcorder-pyo3 (crates.io)
+#   batchcorder-datafusion-crate-vX.Y.Z  -> batchcorder-datafusion (crates.io)
+# so a release can never upload half of a two-project release (a crates
+# release that stops part-way is finished by re-running it).  The provider
+# crate has its own tag because it can ship before its wheel (whose host,
+# datafusion-python, may not be on that DataFusion major yet).
 
 on:
   workflow_dispatch:
@@ -15,6 +21,8 @@ on:
         options:
           - batchcorder
           - batchcorder-datafusion
+          - crates
+          - batchcorder-datafusion-crate
   release:
     types: [published]
 
@@ -35,6 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       package: ${{ steps.map.outputs.package }}
+      # What to cargo publish; empty for a wheel.
+      crates: ${{ steps.map.outputs.crates }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,6 +60,7 @@ jobs:
 
   build:
     needs: which
+    if: needs.which.outputs.crates == ''
     uses: ./.github/workflows/build-wheels.yaml
     with:
       package: ${{ needs.which.outputs.package }}
@@ -58,6 +69,7 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     needs: [which, build]
+    if: needs.which.outputs.crates == ''
     # Each PyPI project's trusted publisher names this environment, so only
     # jobs that run in it can upload.  Its deployment rules on GitHub decide
     # which refs may publish.
@@ -79,3 +91,45 @@ jobs:
         with:
           packages-dir: dist/
           skip-existing: true
+
+  publish-crates:
+    name: Publish to crates.io
+    runs-on: ubuntu-latest
+    needs: which
+    if: needs.which.outputs.crates != ''
+    # Each crate's trusted publisher on crates.io names this repository,
+    # ci-release.yaml and this environment; its deployment rules on GitHub
+    # decide which refs may publish.  The first version of a crate is
+    # published by hand: crates.io sets up a trusted publisher only on a
+    # crate that exists.
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write  # trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+
+      # Exchanges this job's OIDC token for a short-lived crates.io token.
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9  # v1.0.6
+
+      # One crate at a time, in the dependency order release-package.sh
+      # gives (core before pyo3); cargo publish waits for each to reach the
+      # index.  A crates.io version can never be uploaded twice, so skip the
+      # ones already there: a re-run after a partial publish then finishes
+      # the release instead of failing on the first crate.
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          CRATES: ${{ needs.which.outputs.crates }}
+        run: |
+          for crate in $CRATES; do
+            version=$(cargo pkgid --package "$crate" | sed 's/.*[@#]//')
+            if curl -sf -o /dev/null -A "ci-release ($GITHUB_REPOSITORY)" \
+                "https://crates.io/api/v1/crates/$crate/$version"; then
+              echo "$crate $version is already on crates.io; skipping"
+            else
+              cargo publish --package "$crate"
+            fi
+          done

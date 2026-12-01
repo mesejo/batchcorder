@@ -59,6 +59,8 @@ jobs:
               - "crates/batchcorder-py/**"
               - "python/**"
               - "tests/**"
+              # tests/test_release_package.py covers it.
+              - "scripts/release-package.sh"
               - "pyproject.toml"
               - "conftest.py"
               - "README.md"
