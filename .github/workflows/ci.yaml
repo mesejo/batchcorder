@@ -399,12 +399,13 @@ jobs:
           -Dclippy::all -D warnings -Aclippy::redundant_closure
 
       # The crates that go to crates.io. The datafusion filter covers all
-      # three (core and pyo3 are shared paths), and packaging each one and
-      # building it from its .crate catches manifest and path-dependency
-      # mistakes before a release does.
+      # three (core and pyo3 are shared paths). Packaging catches manifest,
+      # metadata and path-dependency mistakes before a release does;
+      # --no-verify skips rebuilding DataFusion from the packaged copy, which
+      # the release's own publish still does.
       - name: Dry-run crates.io publish
         run: >-
-          cargo publish --dry-run
+          cargo publish --dry-run --no-verify
           -p batchcorder-core -p batchcorder-pyo3 -p batchcorder-datafusion
 
       - name: Build extension
