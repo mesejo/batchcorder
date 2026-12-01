@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "batchcorder-datafusion"
-version = "55.0.0"
+version = "56.0.0"
 dependencies = [
  "async-trait",
  "batchcorder-core",

@@ -2,7 +2,7 @@
 DataFusion table provider that tees one read-once Arrow stream to every scan.
 
 Register a :class:`TeeTableProvider` with a ``SessionContext`` from a
-DataFusion host (datafusion-python or xorq-datafusion) and every scan of the table in a query replays the same
+DataFusion host (datafusion-python) and every scan of the table in a query replays the same
 upstream stream, which is read only once.  With the default
 ``bounding="sealed"``, each planned scan reserves a reader at planning time,
 and each batch is evicted as soon as every scan has read past it.

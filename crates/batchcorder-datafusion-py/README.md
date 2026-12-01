@@ -16,8 +16,7 @@ not install a host: install the one you use, in a version from the
 compatibility table below.
 
 ```bash
-pip install batchcorder-datafusion "datafusion>=56,<57"        # datafusion-python
-pip install batchcorder-datafusion "xorq-datafusion>=0.4,<0.5" # xorq-datafusion
+pip install batchcorder-datafusion "datafusion>=56,<57"
 ```
 
 ## Usage
@@ -57,10 +56,13 @@ the stream outside DataFusion.
 the provider and the host must be built on the same one. The major version of
 `batchcorder-datafusion` is that DataFusion major.
 
-| batchcorder-datafusion | DataFusion | datafusion (datafusion-python) | xorq-datafusion |
-|------------------------|------------|--------------------------------|-----------------|
-| 56.x                   | 56         | `>=56,<57`                     | `>=0.4,<0.5`    |
-| 55.x                   | 55         | `>=55,<56`                     | `>=0.3,<0.4`    |
+| batchcorder-datafusion | DataFusion | datafusion (datafusion-python) |
+|------------------------|------------|--------------------------------|
+| 56.x (unreleased)      | 56         | `>=56,<57`                     |
+| 55.x                   | 55         | `>=55,<56`                     |
+
+56.x is released once datafusion-python 56 is on PyPI. 55.x also registers
+with xorq-datafusion `>=0.3,<0.4`.
 
 Registering a `TeeTableProvider` with a host built on another DataFusion major
 fails before any data crosses the FFI boundary, with an error naming both
