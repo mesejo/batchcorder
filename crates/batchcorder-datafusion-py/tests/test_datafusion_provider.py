@@ -8,6 +8,7 @@ dependency group (``uv sync --group datafusion``).
 import gc
 import subprocess
 import sys
+from importlib.metadata import version
 
 import pyarrow as pa
 import pytest
@@ -32,6 +33,22 @@ def _batches() -> list[pa.RecordBatch]:
 
 def _table() -> pa.Table:
     return pa.Table.from_batches(_batches())
+
+
+def _major(dist: str) -> int:
+    return int(version(dist).partition(".")[0])
+
+
+# Registering needs a host on this wheel's DataFusion major (the wheel's own
+# major, by its versioning rule).  Until datafusion-python ships the major
+# the wheel moved to, the tests that register skip instead of failing.
+requires_matching_host = pytest.mark.skipif(
+    _major("datafusion") != _major("batchcorder-datafusion"),
+    reason=(
+        f"needs a datafusion host on DataFusion {_major('batchcorder-datafusion')}, "
+        f"got datafusion {version('datafusion')}"
+    ),
+)
 
 
 def _provider(**kwargs) -> TeeTableProvider:
@@ -80,6 +97,7 @@ QUERIES = [
 ]
 
 
+@requires_matching_host
 @pytest.mark.parametrize(("sql", "scans"), QUERIES)
 def test_query_matches_reference_with_exact_fanout(sql, scans):
     provider = _provider()
@@ -106,6 +124,7 @@ _SELF_JOIN = (
 )
 
 
+@requires_matching_host
 def test_query_runs_after_context_is_deleted():
     provider = _provider()
     ctx = _tee_ctx(provider)
@@ -116,6 +135,7 @@ def test_query_runs_after_context_is_deleted():
     _assert_fanout(provider, 1)
 
 
+@requires_matching_host
 @pytest.mark.parametrize(
     ("sql", "scans"), [(_SINGLE_SCAN, 1), (_SELF_JOIN, 2)], ids=["single", "join"]
 )
@@ -127,6 +147,7 @@ def test_query_on_temporary_context(sql, scans):
     _assert_fanout(provider, scans)
 
 
+@requires_matching_host
 def test_stream_drains_after_context_is_deleted():
     provider = _provider()
     ctx = _tee_ctx(provider)
@@ -138,6 +159,7 @@ def test_stream_drains_after_context_is_deleted():
     _assert_fanout(provider, 2)
 
 
+@requires_matching_host
 def test_explain_then_execute():
     provider = _provider()
     ctx = _tee_ctx(provider)
@@ -150,6 +172,7 @@ def test_explain_then_execute():
     assert provider.scans_executed == 2
 
 
+@requires_matching_host
 def test_sealed_provider_rejects_second_query_after_eviction():
     ctx = _tee_ctx(_provider())
     ctx.sql("select sum(x) from t").collect()
@@ -157,6 +180,7 @@ def test_sealed_provider_rejects_second_query_after_eviction():
         ctx.sql("select sum(x) from t").collect()
 
 
+@requires_matching_host
 def test_unbounded_provider_can_be_queried_repeatedly():
     ctx = _tee_ctx(_provider(bounding="unbounded"))
     sql = "select k, sum(x) as s from t group by k order by k"
@@ -165,6 +189,7 @@ def test_unbounded_provider_can_be_queried_repeatedly():
         assert ctx.sql(sql).to_arrow_table().equals(expected)
 
 
+@requires_matching_host
 def test_bounded_memory_single_scan():
     # A few batches of budget (Rust counts allocated buffer sizes, which are a
     # little larger than ``nbytes``) against 20 batches in total: only works
@@ -176,6 +201,7 @@ def test_bounded_memory_single_scan():
     assert ctx.sql(sql).to_arrow_table().equals(_reference_result(sql))
 
 
+@requires_matching_host
 def test_disk_tier_self_join(tmp_path):
     provider = _provider(
         memory_capacity=1, disk_path=str(tmp_path), disk_capacity=1 << 26
@@ -238,6 +264,7 @@ print("ok")
 """
 
 
+@requires_matching_host
 def test_python_upstream_concurrent_scans_do_not_deadlock():
     try:
         proc = subprocess.run(
