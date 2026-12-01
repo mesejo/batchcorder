@@ -44,7 +44,10 @@ def _major(dist: str) -> int:
 # the wheel moved to, the tests that register skip instead of failing.
 requires_matching_host = pytest.mark.skipif(
     _major("datafusion") != _major("batchcorder-datafusion"),
-    reason="needs a datafusion host on this wheel's DataFusion major",
+    reason=(
+        f"needs a datafusion host on DataFusion {_major('batchcorder-datafusion')}, "
+        f"got datafusion {version('datafusion')}"
+    ),
 )
 
 
