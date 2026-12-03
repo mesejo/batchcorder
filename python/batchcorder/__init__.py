@@ -45,7 +45,9 @@ class ArrowStreamExportable(Protocol):
 
     """
 
-    def __arrow_c_stream__(self, requested_schema: object | None = None) -> CapsuleType:
+    # Returns object, not CapsuleType: exporters such as datafusion's DataFrame
+    # annotate the capsule as object, and must still satisfy the protocol.
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object:
         """Export the stream as an Arrow C stream capsule."""
         ...
 
@@ -60,7 +62,7 @@ class ArrowSchemaExportable(Protocol):
 
     """
 
-    def __arrow_c_schema__(self) -> CapsuleType:
+    def __arrow_c_schema__(self) -> object:
         """Export the schema as an Arrow C schema capsule."""
         ...
 
@@ -333,7 +335,7 @@ class StreamCache:
         ----------
         target_schema : ArrowSchemaExportable
             Any Arrow schema-compatible object (e.g. :class:`pyarrow.Schema`,
-            :class:`pyarrow.Schema`).
+            or any object with an ``__arrow_c_schema__`` method).
 
         Returns
         -------
@@ -521,7 +523,7 @@ class StreamCacheReader:
         ----------
         target_schema : ArrowSchemaExportable
             Any Arrow schema-compatible object (e.g. :class:`pyarrow.Schema`,
-            :class:`pyarrow.Schema`).
+            or any object with an ``__arrow_c_schema__`` method).
 
         Returns
         -------

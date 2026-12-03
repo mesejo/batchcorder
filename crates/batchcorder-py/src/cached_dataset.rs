@@ -242,7 +242,7 @@ pub struct PyStreamCache {
 #[pymethods]
 impl PyStreamCache {
     #[new]
-    #[pyo3(signature = (reader, memory_capacity = None, disk_path = None, disk_capacity = None, write_policy = "on_insertion".to_string(), max_readers = None))]
+    #[pyo3(signature = (reader, memory_capacity = None, disk_path = None, disk_capacity = None, write_policy = "on_insertion", max_readers = None))]
     pub fn new(
         py: Python<'_>,
         #[gen_stub(override_type(type_repr = "_bc.ArrowStreamExportable", imports = ("batchcorder as _bc",)))]
@@ -251,7 +251,7 @@ impl PyStreamCache {
         disk_path: Option<String>,
         disk_capacity: Option<u64>,
         #[gen_stub(override_type(type_repr = "typing.Literal['on_insertion', 'on_eviction']", imports = ("typing",)))]
-        write_policy: String,
+        write_policy: &str,
         max_readers: Option<u64>,
     ) -> PyResult<Self> {
         // Validated here as well as in the core so argument errors keep their
@@ -261,7 +261,7 @@ impl PyStreamCache {
         }
         // Parse the write policy up front (applies to the disk tier only; ignored
         // for memory-only caches).
-        let write_policy = parse_write_policy(&write_policy)?;
+        let write_policy = parse_write_policy(write_policy)?;
         let disk = parse_disk_config(disk_path, disk_capacity)?;
         let bounding = match max_readers {
             Some(max) => Bounding::Counted { max },

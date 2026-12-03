@@ -38,7 +38,7 @@ class StreamCache:
         memory_capacity: builtins.int | None = None,
         disk_path: builtins.str | None = None,
         disk_capacity: builtins.int | None = None,
-        write_policy: typing.Literal["on_insertion", "on_eviction"] = ...,
+        write_policy: typing.Literal["on_insertion", "on_eviction"] = "on_insertion",
         max_readers: builtins.int | None = None,
     ) -> StreamCache: ...
     def reader(self, from_start: builtins.bool = ...) -> StreamCacheReader: ...

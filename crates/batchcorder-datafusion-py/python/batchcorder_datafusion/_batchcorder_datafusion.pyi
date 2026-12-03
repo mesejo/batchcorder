@@ -6,9 +6,7 @@ from typing_extensions import CapsuleType
 __all__ = ["TeeTableProvider"]
 
 class _ArrowStreamExportable(typing.Protocol):
-    def __arrow_c_stream__(
-        self, requested_schema: object | None = None
-    ) -> CapsuleType: ...
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
 
 @typing.final
 class TeeTableProvider:

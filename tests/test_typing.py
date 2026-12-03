@@ -52,3 +52,19 @@ def test_non_arrow_reader_is_rejected():
 def test_unknown_write_policy_is_rejected():
     with pytest.raises(ValueError, match="write_policy"):
         StreamCache(TABLE, write_policy="bogus")  # pyright: ignore[reportArgumentType]
+
+
+class _ObjectCapsuleExporter:
+    """An exporter typed like datafusion's DataFrame: the capsule is ``object``."""
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object:
+        return TABLE.__arrow_c_stream__(requested_schema)
+
+    def __arrow_c_schema__(self) -> object:
+        return TABLE.schema.__arrow_c_schema__()
+
+
+def test_object_typed_exporter_is_accepted():
+    exporter = _ObjectCapsuleExporter()
+    cache = StreamCache(exporter)
+    assert pa.table(cache.cast(exporter)) == TABLE
