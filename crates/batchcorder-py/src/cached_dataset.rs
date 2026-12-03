@@ -87,11 +87,11 @@ impl PyStreamCacheReader {
 #[pymethods]
 impl PyStreamCacheReader {
     #[pyo3(signature = (requested_schema = None))]
-    #[gen_stub(override_return_type(type_repr = "typing.Any", imports = ("typing",)))]
+    #[gen_stub(override_return_type(type_repr = "typing_extensions.CapsuleType", imports = ("typing_extensions",)))]
     fn __arrow_c_stream__<'py>(
         &self,
         py: Python<'py>,
-        #[gen_stub(override_type(type_repr = "typing.Any", imports = ("typing",)))]
+        #[gen_stub(override_type(type_repr = "builtins.object | None", imports = ("builtins",)))]
         requested_schema: Option<Bound<'py, PyCapsule>>,
     ) -> PyResult<Bound<'py, PyCapsule>> {
         let reader = self
@@ -103,7 +103,7 @@ impl PyStreamCacheReader {
         Self::to_stream_pycapsule(py, reader, requested_schema.map(|c| c.into_any()))
     }
 
-    #[gen_stub(override_return_type(type_repr = "typing.Any", imports = ("typing",)))]
+    #[gen_stub(override_return_type(type_repr = "typing_extensions.CapsuleType", imports = ("typing_extensions",)))]
     fn __arrow_c_schema__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
         let inner = self.0.lock().map_err(poisoned_lock_pyerr)?;
         let reader = inner
@@ -131,11 +131,11 @@ impl PyStreamCacheReader {
         slf
     }
 
-    #[gen_stub(override_return_type(type_repr = "typing.Any", imports = ("typing",)))]
+    #[gen_stub(override_return_type(type_repr = "pa.RecordBatchReader", imports = ("pyarrow as pa",)))]
     fn cast<'py>(
         &self,
         py: Python<'py>,
-        #[gen_stub(override_type(type_repr = "typing.Any", imports = ("typing",)))]
+        #[gen_stub(override_type(type_repr = "_bc.ArrowSchemaExportable", imports = ("batchcorder as _bc",)))]
         target_schema: Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let reader = self
@@ -191,11 +191,11 @@ impl PyCastingStreamCache {
     }
 
     #[pyo3(signature = (requested_schema = None))]
-    #[gen_stub(override_return_type(type_repr = "typing.Any", imports = ("typing",)))]
+    #[gen_stub(override_return_type(type_repr = "typing_extensions.CapsuleType", imports = ("typing_extensions",)))]
     pub fn __arrow_c_stream__<'py>(
         &self,
         py: Python<'py>,
-        #[gen_stub(override_type(type_repr = "typing.Any", imports = ("typing",)))]
+        #[gen_stub(override_type(type_repr = "builtins.object | None", imports = ("builtins",)))]
         requested_schema: Option<Bound<'py, PyCapsule>>,
     ) -> PyResult<Bound<'py, PyCapsule>> {
         let reader = without_gil(py, || self.cache.reader(true)).map_err(arrow_to_boundary)?;
@@ -207,7 +207,7 @@ impl PyCastingStreamCache {
         PyStreamCacheReader::to_stream_pycapsule(py, reader, effective_schema)
     }
 
-    #[gen_stub(override_return_type(type_repr = "typing.Any", imports = ("typing",)))]
+    #[gen_stub(override_return_type(type_repr = "typing_extensions.CapsuleType", imports = ("typing_extensions",)))]
     pub fn __arrow_c_schema__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
         to_schema_pycapsule(py, self.target_schema.as_ref())
     }
@@ -215,7 +215,7 @@ impl PyCastingStreamCache {
     #[gen_stub(override_return_type(type_repr = "CastingStreamCache", imports = ()))]
     pub fn cast(
         &self,
-        #[gen_stub(override_type(type_repr = "typing.Any", imports = ("typing",)))]
+        #[gen_stub(override_type(type_repr = "_bc.ArrowSchemaExportable", imports = ("batchcorder as _bc",)))]
         target_schema: PyArrowType<Schema>,
     ) -> PyResult<PyCastingStreamCache> {
         Ok(PyCastingStreamCache {
@@ -242,15 +242,16 @@ pub struct PyStreamCache {
 #[pymethods]
 impl PyStreamCache {
     #[new]
-    #[pyo3(signature = (reader, memory_capacity = None, disk_path = None, disk_capacity = None, write_policy = "on_insertion".to_string(), max_readers = None))]
+    #[pyo3(signature = (reader, memory_capacity = None, disk_path = None, disk_capacity = None, write_policy = "on_insertion", max_readers = None))]
     pub fn new(
         py: Python<'_>,
-        #[gen_stub(override_type(type_repr = "typing.Any", imports = ("typing",)))]
+        #[gen_stub(override_type(type_repr = "_bc.ArrowStreamExportable", imports = ("batchcorder as _bc",)))]
         reader: PyArrowType<RecordBatchStreamReader>,
         memory_capacity: Option<usize>,
         disk_path: Option<String>,
         disk_capacity: Option<u64>,
-        write_policy: String,
+        #[gen_stub(override_type(type_repr = "typing.Literal['on_insertion', 'on_eviction']", imports = ("typing",)))]
+        write_policy: &str,
         max_readers: Option<u64>,
     ) -> PyResult<Self> {
         // Validated here as well as in the core so argument errors keep their
@@ -260,7 +261,7 @@ impl PyStreamCache {
         }
         // Parse the write policy up front (applies to the disk tier only; ignored
         // for memory-only caches).
-        let write_policy = parse_write_policy(&write_policy)?;
+        let write_policy = parse_write_policy(write_policy)?;
         let disk = parse_disk_config(disk_path, disk_capacity)?;
         let bounding = match max_readers {
             Some(max) => Bounding::Counted { max },
@@ -288,25 +289,25 @@ impl PyStreamCache {
     }
 
     #[pyo3(signature = (requested_schema = None))]
-    #[gen_stub(override_return_type(type_repr = "typing.Any", imports = ("typing",)))]
+    #[gen_stub(override_return_type(type_repr = "typing_extensions.CapsuleType", imports = ("typing_extensions",)))]
     pub fn __arrow_c_stream__<'py>(
         &self,
         py: Python<'py>,
-        #[gen_stub(override_type(type_repr = "typing.Any", imports = ("typing",)))]
+        #[gen_stub(override_type(type_repr = "builtins.object | None", imports = ("builtins",)))]
         requested_schema: Option<Bound<'py, PyCapsule>>,
     ) -> PyResult<Bound<'py, PyCapsule>> {
         let reader = without_gil(py, || self.cache.reader(true)).map_err(arrow_to_boundary)?;
         PyStreamCacheReader::to_stream_pycapsule(py, reader, requested_schema.map(|c| c.into_any()))
     }
 
-    #[gen_stub(override_return_type(type_repr = "typing.Any", imports = ("typing",)))]
+    #[gen_stub(override_return_type(type_repr = "typing_extensions.CapsuleType", imports = ("typing_extensions",)))]
     pub fn __arrow_c_schema__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
         to_schema_pycapsule(py, self.cache.schema().as_ref())
     }
 
     pub fn cast(
         &self,
-        #[gen_stub(override_type(type_repr = "typing.Any", imports = ("typing",)))]
+        #[gen_stub(override_type(type_repr = "_bc.ArrowSchemaExportable", imports = ("batchcorder as _bc",)))]
         target_schema: PyArrowType<Schema>,
     ) -> PyResult<PyCastingStreamCache> {
         Ok(PyCastingStreamCache {

@@ -43,6 +43,13 @@ sequence. Obtain one via `StreamCache.reader()` — do not construct directly.
 
 Full API documentation: [batchcorder.StreamCacheReader](../autoapi/batchcorder/index.rst).
 
+## `ArrowStreamExportable` and `ArrowSchemaExportable`
+
+Runtime-checkable `typing.Protocol`s for the Arrow PyCapsule Interface, used
+to type the `reader` and `target_schema` arguments. Any object with an
+`__arrow_c_stream__` (or `__arrow_c_schema__`) method satisfies them, e.g.
+`pyarrow.Table`, `pyarrow.RecordBatchReader` or `pyarrow.Schema`.
+
 ## Compatibility
 
 Both classes accept and produce data through the Arrow PyCapsule Interface,

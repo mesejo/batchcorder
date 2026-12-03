@@ -148,6 +148,9 @@ exclude = [
   "target",
   "crates/batchcorder-datafusion-py",
 ]
+# Strict for the library only: pyarrow ships no type information, so strict
+# over tests/ reports every pa.* use there as Unknown.
+strict = ["python/**/*.py"]
 
 [tool.mypy]
 

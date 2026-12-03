@@ -159,7 +159,7 @@ def test_invalid_write_policy_raises_value_error():
             memory_capacity=1,
             disk_path="/tmp",
             disk_capacity=1024,
-            write_policy="invalid_policy",
+            write_policy="invalid_policy",  # pyright: ignore[reportArgumentType]
         )
 
 

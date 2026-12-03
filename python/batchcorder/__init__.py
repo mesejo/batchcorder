@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from importlib.metadata import version
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 
 if TYPE_CHECKING:
-    from typing import Any
-
-    import pyarrow as pa
+    # pyarrow ships no type information, so pyright sees every pa.* type as
+    # Unknown.  Each "pyright: ignore" in this module marks such a
+    # pyarrow boundary and nothing else.
+    import pyarrow as pa  # pyright: ignore[reportMissingTypeStubs]
+    from typing_extensions import CapsuleType
 
 from ._batchcorder import (
     CastingStreamCache as _PyCastingStreamCache,
@@ -23,12 +25,47 @@ from ._batchcorder import (
 
 
 __all__ = [
+    "ArrowSchemaExportable",
+    "ArrowStreamExportable",
     "CastingStreamCache",
     "StreamCache",
     "StreamCacheReader",
 ]
 
 __version__: str = version("batchcorder")
+
+
+@runtime_checkable
+class ArrowStreamExportable(Protocol):
+    """
+    An object that exports an Arrow C stream through the PyCapsule interface.
+
+    Satisfied by :class:`pyarrow.Table`, :class:`pyarrow.RecordBatchReader`
+    and any other object with an ``__arrow_c_stream__`` method.
+
+    """
+
+    # The loosest signature an exporter may declare: requested_schema is
+    # CapsuleType | None, so an exporter typing it as a capsule or as object
+    # matches, and the return is object, as datafusion's DataFrame declares it.
+    def __arrow_c_stream__(self, requested_schema: CapsuleType | None = None) -> object:
+        """Export the stream as an Arrow C stream capsule."""
+        ...
+
+
+@runtime_checkable
+class ArrowSchemaExportable(Protocol):
+    """
+    An object that exports an Arrow C schema through the PyCapsule interface.
+
+    Satisfied by :class:`pyarrow.Schema` and any other object with an
+    ``__arrow_c_schema__`` method.
+
+    """
+
+    def __arrow_c_schema__(self) -> object:
+        """Export the schema as an Arrow C schema capsule."""
+        ...
 
 
 class StreamCache:
@@ -52,7 +89,7 @@ class StreamCache:
 
     Parameters
     ----------
-    reader : object
+    reader : ArrowStreamExportable
         Any object implementing ``__arrow_c_stream__`` (e.g.
         :class:`pyarrow.Table`, :class:`pyarrow.RecordBatchReader`).
     memory_capacity : int, optional
@@ -64,7 +101,7 @@ class StreamCache:
     disk_capacity : int, optional
         On-disk storage budget in bytes.
         Must be provided together with ``disk_path``.
-    write_policy : str, optional
+    write_policy : {"on_insertion", "on_eviction"}, optional
         When batches are flushed to disk (disk mode only; ignored in
         memory-only mode).  ``"on_insertion"`` (default) writes every batch to
         disk immediately.  ``"on_eviction"`` keeps batches in the hot layer and
@@ -111,11 +148,11 @@ class StreamCache:
 
     def __init__(
         self,
-        reader: Any,
+        reader: ArrowStreamExportable,
         memory_capacity: int | None = None,
         disk_path: str | None = None,
         disk_capacity: int | None = None,
-        write_policy: str = "on_insertion",
+        write_policy: Literal["on_insertion", "on_eviction"] = "on_insertion",
         max_readers: int | None = None,
     ) -> None:
         """See class docstring for parameter documentation."""
@@ -124,7 +161,7 @@ class StreamCache:
         )
 
     @property
-    def schema(self) -> pa.Schema:
+    def schema(self) -> pa.Schema:  # pyright: ignore[reportUnknownMemberType,reportUnknownParameterType]
         """
         Arrow schema of this dataset.
 
@@ -143,7 +180,7 @@ class StreamCache:
         ['id', 'val']
 
         """
-        return self._impl.schema
+        return self._impl.schema  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
 
     @property
     def ingested_count(self) -> int:
@@ -243,7 +280,7 @@ class StreamCache:
         """
         return self.reader(True)
 
-    def __arrow_c_stream__(self, requested_schema: Any = None) -> Any:
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> CapsuleType:
         """
         Enable Arrow stream export via the `PyCapsule Interface <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_.
 
@@ -267,7 +304,7 @@ class StreamCache:
         """
         return self._impl.__arrow_c_stream__(requested_schema)
 
-    def __arrow_c_schema__(self) -> Any:
+    def __arrow_c_schema__(self) -> CapsuleType:
         """
         Enable Arrow schema export via the `PyCapsule Interface <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_.
 
@@ -286,7 +323,7 @@ class StreamCache:
         """
         return self._impl.__arrow_c_schema__()
 
-    def cast(self, target_schema: Any) -> CastingStreamCache:
+    def cast(self, target_schema: ArrowSchemaExportable) -> CastingStreamCache:
         """
         Cast the dataset to produce batches with the given schema.
 
@@ -297,9 +334,9 @@ class StreamCache:
 
         Parameters
         ----------
-        target_schema : object
+        target_schema : ArrowSchemaExportable
             Any Arrow schema-compatible object (e.g. :class:`pyarrow.Schema`,
-            :class:`pyarrow.Schema`).
+            or any object with an ``__arrow_c_schema__`` method).
 
         Returns
         -------
@@ -385,7 +422,7 @@ class StreamCacheReader:
         self._impl = impl
 
     @property
-    def schema(self) -> pa.Schema:
+    def schema(self) -> pa.Schema:  # pyright: ignore[reportUnknownMemberType,reportUnknownParameterType]
         """
         Arrow schema of batches produced by this reader.
 
@@ -399,7 +436,7 @@ class StreamCacheReader:
             If the reader has already been consumed.
 
         """
-        return self._impl.schema
+        return self._impl.schema  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
 
     @property
     def closed(self) -> bool:
@@ -413,7 +450,7 @@ class StreamCacheReader:
         """
         return self._impl.closed
 
-    def __arrow_c_stream__(self, requested_schema: Any = None) -> Any:
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> CapsuleType:
         """
         Enable Arrow stream export via the `PyCapsule Interface <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_.
 
@@ -440,7 +477,7 @@ class StreamCacheReader:
         """
         return self._impl.__arrow_c_stream__(requested_schema)
 
-    def __arrow_c_schema__(self) -> Any:
+    def __arrow_c_schema__(self) -> CapsuleType:
         """
         Enable Arrow schema export via the `PyCapsule Interface <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_.
 
@@ -475,7 +512,7 @@ class StreamCacheReader:
         """
         return self
 
-    def cast(self, target_schema: Any) -> pa.RecordBatchReader:
+    def cast(self, target_schema: ArrowSchemaExportable) -> pa.RecordBatchReader:  # pyright: ignore[reportUnknownMemberType,reportUnknownParameterType]
         """
         Cast the reader to produce batches with the given schema.
 
@@ -485,9 +522,9 @@ class StreamCacheReader:
 
         Parameters
         ----------
-        target_schema : object
+        target_schema : ArrowSchemaExportable
             Any Arrow schema-compatible object (e.g. :class:`pyarrow.Schema`,
-            :class:`pyarrow.Schema`).
+            or any object with an ``__arrow_c_schema__`` method).
 
         Returns
         -------
@@ -499,9 +536,9 @@ class StreamCacheReader:
             If the reader has already been consumed.
 
         """
-        return self._impl.cast(target_schema)
+        return self._impl.cast(target_schema)  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
 
-    def __next__(self) -> pa.RecordBatch:
+    def __next__(self) -> pa.RecordBatch:  # pyright: ignore[reportUnknownMemberType,reportUnknownParameterType]
         """
         Get the next batch from the reader.
 
@@ -510,7 +547,7 @@ class StreamCacheReader:
         pyarrow.RecordBatch
 
         """
-        return next(iter(self._impl))
+        return next(iter(self._impl))  # pyright: ignore[reportUnknownVariableType]
 
 
 class CastingStreamCache:
@@ -535,7 +572,7 @@ class CastingStreamCache:
         self._impl = impl
 
     @property
-    def schema(self) -> pa.Schema:
+    def schema(self) -> pa.Schema:  # pyright: ignore[reportUnknownMemberType,reportUnknownParameterType]
         """
         Arrow schema produced by this dataset after casting.
 
@@ -544,9 +581,9 @@ class CastingStreamCache:
         pyarrow.Schema
 
         """
-        return self._impl.schema
+        return self._impl.schema  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
 
-    def __arrow_c_stream__(self, requested_schema: Any = None) -> Any:
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> CapsuleType:
         """
         Enable Arrow stream export via the `PyCapsule Interface <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_.
 
@@ -567,7 +604,7 @@ class CastingStreamCache:
         """
         return self._impl.__arrow_c_stream__(requested_schema)
 
-    def __arrow_c_schema__(self) -> Any:
+    def __arrow_c_schema__(self) -> CapsuleType:
         """
         Enable Arrow schema export via the `PyCapsule Interface <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_.
 
@@ -581,13 +618,13 @@ class CastingStreamCache:
         """
         return self._impl.__arrow_c_schema__()
 
-    def cast(self, target_schema: Any) -> CastingStreamCache:
+    def cast(self, target_schema: ArrowSchemaExportable) -> CastingStreamCache:
         """
         Cast to a further target schema, returning a new :class:`CastingStreamCache`.
 
         Parameters
         ----------
-        target_schema : object
+        target_schema : ArrowSchemaExportable
             Any Arrow schema-compatible object.
 
         Returns
