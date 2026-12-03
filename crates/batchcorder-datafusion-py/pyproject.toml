@@ -39,3 +39,5 @@ module-name = "batchcorder_datafusion._batchcorder_datafusion"
 # Checked separately from batchcorder: pyright -p crates/batchcorder-datafusion-py
 [tool.pyright]
 include = ["python", "tests"]
+# Strict for the library only, as in the root config.
+strict = ["python/**/*.py"]
