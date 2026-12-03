@@ -68,3 +68,16 @@ def test_object_typed_exporter_is_accepted():
     exporter = _ObjectCapsuleExporter()
     cache = StreamCache(exporter)
     assert pa.table(cache.cast(exporter)) == TABLE
+
+
+class _CapsuleTypedExporter:
+    """An exporter that narrows ``requested_schema`` to a capsule."""
+
+    def __arrow_c_stream__(
+        self, requested_schema: CapsuleType | None = None
+    ) -> CapsuleType:
+        return TABLE.__arrow_c_stream__(requested_schema)
+
+
+def test_capsule_typed_exporter_is_accepted():
+    assert pa.table(StreamCache(_CapsuleTypedExporter())) == TABLE

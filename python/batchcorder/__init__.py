@@ -45,9 +45,10 @@ class ArrowStreamExportable(Protocol):
 
     """
 
-    # Returns object, not CapsuleType: exporters such as datafusion's DataFrame
-    # annotate the capsule as object, and must still satisfy the protocol.
-    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object:
+    # The loosest signature an exporter may declare: requested_schema is
+    # CapsuleType | None, so an exporter typing it as a capsule or as object
+    # matches, and the return is object, as datafusion's DataFrame declares it.
+    def __arrow_c_stream__(self, requested_schema: CapsuleType | None = None) -> object:
         """Export the stream as an Arrow C stream capsule."""
         ...
 
