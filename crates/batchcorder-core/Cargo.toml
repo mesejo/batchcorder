@@ -19,3 +19,7 @@ sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 
 # Fast non-cryptographic hash for cache entry integrity checks
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[lints.clippy]
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"

@@ -21,13 +21,14 @@ use arrow_schema::ArrowError;
 use xxhash_rust::xxh3::xxh3_64;
 
 // ── system memory detection ───────────────────────────────────────────────────
+const MIN_DEFAULT_CAPACITY: usize = 64 * 1024 * 1024;
 
 static TOTAL_SYSTEM_MEMORY: LazyLock<usize> = LazyLock::new(|| {
     let sys = sysinfo::System::new_with_specifics(
         sysinfo::RefreshKind::nothing()
             .with_memory(sysinfo::MemoryRefreshKind::nothing().with_ram()),
     );
-    sys.total_memory() as usize
+    usize::try_from(sys.total_memory()).unwrap_or(MIN_DEFAULT_CAPACITY)
 });
 
 // ── lock discipline ──────────────────────────────────────────────────────────
@@ -290,7 +291,7 @@ impl HotLayer {
         if batch_idx < self.head_batch_idx {
             return None;
         }
-        let slot = (batch_idx - self.head_batch_idx) as usize;
+        let slot = usize::try_from(batch_idx - self.head_batch_idx).ok()?;
         self.entries.get(slot)?.as_ref().map(|(arc, _)| arc.clone())
     }
 
@@ -511,8 +512,13 @@ impl DiskCacheTier {
             idx.hot.commit_evictions(last_idx + 1);
         }
         for (evicted_idx, disk_entry) in disk_entries {
-            if evicted_idx >= head {
-                idx.entries[evicted_idx as usize] = Some(disk_entry);
+            // `entries` is a Vec, so any slot it holds fits in usize; an index
+            // that does not convert has no slot to fill.
+            if evicted_idx >= head
+                && let Ok(slot) = usize::try_from(evicted_idx)
+                && let Some(e) = idx.entries.get_mut(slot)
+            {
+                *e = Some(disk_entry);
             }
         }
         if written.is_err() {
@@ -540,7 +546,7 @@ impl CacheTier {
     /// with a 64 MiB floor.
     pub(crate) fn memory(capacity: Option<usize>) -> Self {
         let capacity =
-            capacity.unwrap_or_else(|| (*TOTAL_SYSTEM_MEMORY / 10).max(64 * 1024 * 1024));
+            capacity.unwrap_or_else(|| (*TOTAL_SYSTEM_MEMORY / 10).max(MIN_DEFAULT_CAPACITY));
         CacheTier::Memory(MemoryCacheTier {
             batches: RwLock::new(MemoryIndex {
                 entries: VecDeque::new(),
@@ -584,7 +590,7 @@ impl CacheTier {
         let hot_capacity = hot_capacity.unwrap_or_else(|| {
             // Cap at half of system RAM so multiple caches don't
             // collectively exhaust memory; floor at 64 MiB.
-            (*TOTAL_SYSTEM_MEMORY / 2).max(64 * 1024 * 1024)
+            (*TOTAL_SYSTEM_MEMORY / 2).max(MIN_DEFAULT_CAPACITY)
         });
         Ok(CacheTier::Disk(DiskCacheTier {
             dir_path,
@@ -650,7 +656,10 @@ impl CacheTier {
                 if idx < index.head_batch_idx {
                     return Ok(None);
                 }
-                let slot = (idx - index.head_batch_idx) as usize;
+                // An offset past usize::MAX was never ingested: same as past the end.
+                let Ok(slot) = usize::try_from(idx - index.head_batch_idx) else {
+                    return Ok(None);
+                };
                 Ok(index.entries.get(slot).cloned())
             }
             CacheTier::Disk(d) => {
@@ -660,7 +669,10 @@ impl CacheTier {
                 // from hot and the write that sets its slot happen under one lock).
                 let (slot, maybe_hot) = {
                     let index = d.index.read().map_err(poisoned_lock_err)?;
-                    match index.entries.get(idx as usize) {
+                    let Ok(pos) = usize::try_from(idx) else {
+                        return Ok(None);
+                    };
+                    match index.entries.get(pos) {
                         None => return Ok(None),
                         Some(&slot) => (slot, index.hot.get(idx)),
                     }
@@ -787,8 +799,10 @@ impl CacheTier {
                 }
                 // Null out disk index slots; actual disk bytes in the
                 // append-only file are not reclaimable until cleanup.
-                for i in 0..(lwm as usize).min(idx.entries.len()) {
-                    idx.entries[i] = None;
+                // An `lwm` past usize::MAX is past every slot: clear them all.
+                let bound = usize::try_from(lwm).unwrap_or(usize::MAX);
+                for entry in idx.entries.iter_mut().take(bound) {
+                    *entry = None;
                 }
             }
         }
@@ -983,8 +997,8 @@ mod tests {
     #[test]
     fn hot_layer_fifo_eviction_order() {
         let mut hot = HotLayer::new(40); // ~2 entries of 16 bytes
-        for i in 0..4u64 {
-            hot.try_insert(i, Arc::new(make_batch(&[i as i32])), 16);
+        for i in 0..4u8 {
+            hot.try_insert(u64::from(i), Arc::new(make_batch(&[i32::from(i)])), 16);
         }
         // Oldest evicted first; only the two most recent remain.
         assert!(hot.get(0).is_none());
@@ -1091,6 +1105,24 @@ mod tests {
         let tier = CacheTier::Disk(temp_disk_tier(1 << 20, 1 << 20, WritePolicy::OnInsertion));
         assert!(tier.get(99).expect("ok").is_none());
         tier.cleanup_disk();
+    }
+
+    #[test]
+    fn get_far_past_end_returns_none_for_both_tiers() {
+        // u64::MAX does not fit in usize on 32-bit targets; both tiers must still
+        // answer "not ingested" rather than erroring or disagreeing.
+        let mem = CacheTier::memory(Some(1 << 20));
+        mem.insert(make_batch(&[1])).expect("insert");
+        assert!(mem.get(99).expect("ok").is_none());
+        assert!(mem.get(u64::MAX).expect("ok").is_none());
+
+        let disk = CacheTier::Disk(temp_disk_tier(1 << 20, 1 << 20, WritePolicy::OnInsertion));
+        disk.insert(make_batch(&[1])).expect("insert");
+        assert!(disk.get(u64::MAX).expect("ok").is_none());
+        disk.cleanup_disk();
+
+        let hot = HotLayer::new(1 << 20);
+        assert!(hot.get(u64::MAX).is_none());
     }
 
     #[test]
