@@ -353,37 +353,32 @@ impl Drop for DiskCacheTier {
 }
 
 impl DiskCacheTier {
-    /// Fail unless `8 + length` more bytes fit within `disk_capacity`.
-    fn check_disk_capacity(&self, length: usize) -> Result<(), ArrowError> {
+    /// Fail unless `frame_len` more bytes fit within `disk_capacity`.
+    fn check_disk_capacity(&self, frame_len: usize) -> Result<(), ArrowError> {
         let prev = self.disk_used.load(Ordering::Relaxed);
         if prev
-            .checked_add((8 + length) as u64)
+            .checked_add(frame_len as u64)
             .is_none_or(|end| end > self.disk_capacity)
         {
             return Err(ArrowError::MemoryError(format!(
                 "Disk cache capacity ({} bytes) exceeded: {} bytes already written, \
                  cannot fit {} more bytes",
-                self.disk_capacity,
-                prev,
-                8 + length
+                self.disk_capacity, prev, frame_len
             )));
         }
         Ok(())
     }
 
-    /// Append `[checksum_le | bytes]` to the cache file and return the start
-    /// offset.  Advances `disk_used` and the write offset.  Caller must have
-    /// already passed [`Self::check_disk_capacity`].
-    fn write_ipc_to_disk(&self, bytes: &[u8], checksum: u64) -> Result<u64, ArrowError> {
-        let length = bytes.len();
+    /// Append `frame` to the cache file and return its start offset.  Advances
+    /// `disk_used` and the write offset.  Caller must have already passed
+    /// [`Self::check_disk_capacity`].
+    fn write_frame(&self, frame: &Frame) -> Result<u64, ArrowError> {
+        let frame_len = frame.buf.len() as u64;
         let offset = {
             let mut ws = self.write_state.lock().map_err(poisoned_lock_err)?;
             let off = ws.offset;
-            let mut on_disk = Vec::with_capacity(8 + length);
-            on_disk.extend_from_slice(&checksum.to_le_bytes());
-            on_disk.extend_from_slice(bytes);
             ws.file
-                .write_all(&on_disk)
+                .write_all(&frame.buf)
                 .map_err(|e| ArrowError::IoError(format!("Disk write failed: {e}"), e))?;
             // Flush so subsequent pread calls on read_file see the bytes
             // (the kernel buffer cache is shared between the two FDs).
@@ -392,31 +387,32 @@ impl DiskCacheTier {
                 .map_err(|e| ArrowError::IoError(format!("Disk flush failed: {e}"), e))?;
             ws.offset = ws
                 .offset
-                .checked_add((8 + length) as u64)
+                .checked_add(frame_len)
                 .ok_or_else(|| other_arrow_err("Cache file offset overflowed"))?;
             off
         };
-        self.disk_used
-            .fetch_add((8 + length) as u64, Ordering::Relaxed);
+        self.disk_used.fetch_add(frame_len, Ordering::Relaxed);
         Ok(offset)
     }
 
     /// `OnInsertion`: serialise and write the batch immediately, then record it
     /// in the hot layer as a read-through cache.  Identical to the pre-Gap-5 path.
     fn insert_on_insertion(&self, batch: RecordBatch) -> Result<(), ArrowError> {
-        let bytes = serialize_batch(&batch)?;
-        let length = bytes.len();
-        let checksum = xxh3_64(&bytes);
-        self.check_disk_capacity(length)?;
-        let offset = self.write_ipc_to_disk(&bytes, checksum)?;
+        let frame = serialize_frame(&batch)?;
+        self.check_disk_capacity(frame.buf.len())?;
+        let offset = self.write_frame(&frame)?;
+        let ipc_len = frame.ipc_len();
+        let checksum = frame.checksum;
+        // The serialised bytes are on disk: free them before taking the lock.
+        drop(frame);
 
         let batch_arc = Arc::new(batch);
         let mut idx = self.index.write().map_err(poisoned_lock_err)?;
         let batch_idx = idx.entries.len() as u64;
-        idx.hot.try_insert(batch_idx, batch_arc, length);
+        idx.hot.try_insert(batch_idx, batch_arc, ipc_len);
         idx.entries.push(Some(DiskEntry {
             file_offset: offset,
-            ipc_len: length,
+            ipc_len,
             checksum,
         }));
         let released = idx.hot.take_released();
@@ -477,17 +473,15 @@ impl DiskCacheTier {
         let mut disk_entries: Vec<(u64, DiskEntry)> = Vec::with_capacity(evicted.len());
         let written = evicted.iter().try_for_each(|staged| {
             let StagedEviction { batch_idx, batch } = staged;
-            let bytes = serialize_batch(batch)?;
-            let length = bytes.len();
-            let checksum = xxh3_64(&bytes);
-            self.check_disk_capacity(length)?;
-            let offset = self.write_ipc_to_disk(&bytes, checksum)?;
+            let frame = serialize_frame(batch)?;
+            self.check_disk_capacity(frame.buf.len())?;
+            let offset = self.write_frame(&frame)?;
             disk_entries.push((
                 *batch_idx,
                 DiskEntry {
                     file_offset: offset,
-                    ipc_len: length,
-                    checksum,
+                    ipc_len: frame.ipc_len(),
+                    checksum: frame.checksum,
                 },
             ));
             Ok::<(), ArrowError>(())
@@ -863,14 +857,40 @@ pub(crate) fn poisoned_lock_err<T>(_: std::sync::PoisonError<T>) -> ArrowError {
 
 // ── IPC serialization ────────────────────────────────────────────────────────
 
-fn serialize_batch(batch: &RecordBatch) -> Result<Vec<u8>, ArrowError> {
-    let mut buf = Vec::new();
+/// Length of the checksum header in front of every batch in the cache file.
+const HEADER_LEN: usize = 8;
+
+/// A batch in its on-disk form, `[checksum_le | IPC payload]`, in one buffer.
+struct Frame {
+    buf: Vec<u8>,
+    /// xxh3_64 of the IPC payload; also stored little-endian in the header.
+    checksum: u64,
+}
+
+impl Frame {
+    /// Length of the IPC payload, without the header.
+    fn ipc_len(&self) -> usize {
+        self.buf.len().saturating_sub(HEADER_LEN)
+    }
+}
+
+/// Serialise `batch` into a [`Frame`].  The IPC stream is written straight
+/// after a reserved header, and the checksum is patched into the header
+/// afterwards, so writing the frame to disk needs no copy of the payload.
+fn serialize_frame(batch: &RecordBatch) -> Result<Frame, ArrowError> {
+    let mut buf = vec![0; HEADER_LEN];
     {
         let mut writer = arrow_ipc::writer::StreamWriter::try_new(&mut buf, batch.schema_ref())?;
         writer.write(batch)?;
         writer.finish()?;
     }
-    Ok(buf)
+    // `buf` starts with HEADER_LEN bytes, so the split always succeeds.
+    let Some((header, payload)) = buf.split_first_chunk_mut::<HEADER_LEN>() else {
+        return Err(other_arrow_err("Frame shorter than its header"));
+    };
+    let checksum = xxh3_64(payload);
+    *header = checksum.to_le_bytes();
+    Ok(Frame { buf, checksum })
 }
 
 // Arrow's practical per-batch limit (int32 offset arrays cap at ~2^31 elements).
@@ -1207,8 +1227,8 @@ mod tests {
         // only one, so batch 0 is written and batch 1's capacity check fails.
         let small = make_batch(&[0]);
         let mem = batch_mem_size(&small);
-        let ipc_len = serialize_batch(&small).expect("serialize").len();
-        let d = temp_disk_tier((8 + ipc_len) as u64, 2 * mem, WritePolicy::OnEviction);
+        let frame_len = serialize_frame(&small).expect("serialize").buf.len() as u64;
+        let d = temp_disk_tier(frame_len, 2 * mem, WritePolicy::OnEviction);
         d.insert_on_eviction(small.clone()).expect("insert 0");
         d.insert_on_eviction(make_batch(&[1])).expect("insert 1");
         let big = make_batch(&(0..256).collect::<Vec<_>>());
@@ -1227,7 +1247,7 @@ mod tests {
             assert!(idx.hot.get(2).is_none(), "newcomer rolled back");
             assert_eq!(idx.hot.used, mem);
         }
-        assert_eq!(d.disk_used.load(Ordering::Relaxed), (8 + ipc_len) as u64);
+        assert_eq!(d.disk_used.load(Ordering::Relaxed), frame_len);
 
         let tier = CacheTier::Disk(d);
         assert_eq!(tier.get(0).expect("ok").expect("present").as_ref(), &small);
@@ -1246,8 +1266,13 @@ mod tests {
     #[test]
     fn serialize_deserialize_roundtrip() {
         let batch = make_batch(&[7, 8, 9]);
-        let bytes = serialize_batch(&batch).expect("serialize");
-        let back = deserialize_batch(&bytes).expect("deserialize");
+        let frame = serialize_frame(&batch).expect("serialize");
+        let (header, payload) = frame.buf.split_at(HEADER_LEN);
+        // The header holds the payload's checksum, as the read path expects.
+        assert_eq!(header, xxh3_64(payload).to_le_bytes());
+        assert_eq!(frame.checksum, xxh3_64(payload));
+        assert_eq!(frame.ipc_len(), payload.len());
+        let back = deserialize_batch(payload).expect("deserialize");
         assert_eq!(back, batch);
     }
 
