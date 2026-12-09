@@ -1,3 +1,4 @@
+import os
 import typing
 
 import pyarrow as pa
@@ -17,7 +18,7 @@ class TeeTableProvider:
         reader: _ArrowStreamExportable,
         *,
         memory_capacity: int | None = None,
-        disk_path: str | None = None,
+        disk_path: str | os.PathLike[str] | None = None,
         disk_capacity: int | None = None,
         write_policy: typing.Literal["on_insertion", "on_eviction"] = "on_insertion",
         bounding: typing.Literal["sealed", "unbounded"] = "sealed",

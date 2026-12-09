@@ -7,6 +7,7 @@
 //! `__datafusion_table_provider__(session)` protocol, so it can be passed to
 //! `SessionContext.register_table`.
 
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 use arrow_array::ffi_stream::RecordBatchStreamReader;
@@ -190,7 +191,7 @@ impl PyTeeTableProvider {
         py: Python<'_>,
         reader: PyArrowType<RecordBatchStreamReader>,
         memory_capacity: Option<usize>,
-        disk_path: Option<String>,
+        disk_path: Option<PathBuf>,
         disk_capacity: Option<u64>,
         write_policy: &str,
         bounding: &str,

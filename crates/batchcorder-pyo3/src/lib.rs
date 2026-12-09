@@ -62,14 +62,11 @@ pub fn parse_write_policy(write_policy: &str) -> PyResult<WritePolicy> {
 /// Combine the `disk_path` / `disk_capacity` constructor arguments, which
 /// must be given together or not at all.
 pub fn parse_disk_config(
-    disk_path: Option<String>,
+    disk_path: Option<PathBuf>,
     disk_capacity: Option<u64>,
 ) -> PyResult<Option<DiskConfig>> {
     match (disk_path, disk_capacity) {
-        (Some(path), Some(capacity)) => Ok(Some(DiskConfig {
-            path: PathBuf::from(path),
-            capacity,
-        })),
+        (Some(path), Some(capacity)) => Ok(Some(DiskConfig { path, capacity })),
         (None, None) => Ok(None),
         _ => Err(PyValueError::new_err(
             "disk_path and disk_capacity must both be provided, or both omitted",

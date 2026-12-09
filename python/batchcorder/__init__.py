@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
@@ -95,7 +96,7 @@ class StreamCache:
     memory_capacity : int, optional
         Hot-layer budget in bytes for disk mode.  Defaults to total physical
         RAM.  Ignored in memory-only mode.
-    disk_path : str, optional
+    disk_path : str or os.PathLike, optional
         Directory for the on-disk IPC file.  Created on first use.
         Must be provided together with ``disk_capacity``.
     disk_capacity : int, optional
@@ -150,7 +151,7 @@ class StreamCache:
         self,
         reader: ArrowStreamExportable,
         memory_capacity: int | None = None,
-        disk_path: str | None = None,
+        disk_path: str | os.PathLike[str] | None = None,
         disk_capacity: int | None = None,
         write_policy: Literal["on_insertion", "on_eviction"] = "on_insertion",
         max_readers: int | None = None,

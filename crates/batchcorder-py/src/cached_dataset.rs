@@ -12,6 +12,7 @@
 //! blocking calls, mapping errors to Python exceptions, and Arrow PyCapsule
 //! export.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use arrow_array::RecordBatch;
@@ -248,7 +249,7 @@ impl PyStreamCache {
         #[gen_stub(override_type(type_repr = "_bc.ArrowStreamExportable", imports = ("batchcorder as _bc",)))]
         reader: PyArrowType<RecordBatchStreamReader>,
         memory_capacity: Option<usize>,
-        disk_path: Option<String>,
+        disk_path: Option<PathBuf>,
         disk_capacity: Option<u64>,
         #[gen_stub(override_type(type_repr = "typing.Literal['on_insertion', 'on_eviction']", imports = ("typing",)))]
         write_policy: &str,
