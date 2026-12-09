@@ -686,7 +686,8 @@ mod tests {
     fn make_dataset_inner(bounding: Bounding, batch_count: u64) -> (Arc<Shared>, Arc<CacheTier>) {
         let cache = Arc::new(memory_tier(1 << 20));
         for i in 0..batch_count {
-            cache.insert(make_batch(&[i as i32])).expect("insert");
+            let i = i32::try_from(i).expect("batch count overflow");
+            cache.insert(make_batch(&[i])).expect("insert");
         }
         let mut inner = DatasetInner::new(cache.clone(), None, bounding);
         inner.ingested_count = batch_count;
