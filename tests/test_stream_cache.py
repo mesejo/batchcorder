@@ -1,4 +1,5 @@
 import gc
+import pathlib
 import subprocess
 import sys
 import threading
@@ -316,6 +317,42 @@ def test_disk_spill_and_pyarrow_ipc_roundtrip(tmp_path):
     # which pa.RecordBatchReader.from_stream() deserializes transparently.
     result = pa.RecordBatchReader.from_stream(ds).read_all()
     assert result.equals(table)
+
+
+class _FsPath:
+    """A minimal ``os.PathLike`` that is neither ``str`` nor ``pathlib.Path``."""
+
+    def __init__(self, path: str) -> None:
+        self._path = path
+
+    def __fspath__(self) -> str:
+        return self._path
+
+
+@pytest.mark.parametrize("to_path", [pathlib.Path, _FsPath, str])
+def test_disk_path_accepts_path_like(tmp_path, to_path):
+    # memory_capacity=1 forces every batch to spill, so the cache must write
+    # under the directory it was given, whatever type named it.
+    table = pa.table({"x": list(range(9))})
+    cache_dir = tmp_path / "cache"
+    ds = StreamCache(
+        table.to_reader(max_chunksize=3),
+        memory_capacity=1,
+        disk_path=to_path(str(cache_dir)),
+        disk_capacity=64 * 1024 * 1024,
+    )
+    assert pa.RecordBatchReader.from_stream(ds).read_all().equals(table)
+    assert any(p.is_file() for p in cache_dir.rglob("*"))
+
+
+def test_disk_path_rejects_non_path(tmp_path):
+    table = pa.table({"x": [1, 2, 3]})
+    with pytest.raises(TypeError):
+        StreamCache(
+            table.to_reader(),
+            disk_path=42,  # pyright: ignore[reportArgumentType]
+            disk_capacity=64 * 1024 * 1024,
+        )
 
 
 def test_disk_spill_ipc_file_write_and_read(tmp_path):

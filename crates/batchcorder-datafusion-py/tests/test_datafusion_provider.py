@@ -212,6 +212,29 @@ def test_disk_tier_self_join(tmp_path):
     provider.close()
 
 
+@requires_matching_host
+def test_disk_path_accepts_pathlib_path(tmp_path):
+    cache_dir = tmp_path / "cache"
+    provider = _provider(memory_capacity=1, disk_path=cache_dir, disk_capacity=1 << 26)
+    ctx = _tee_ctx(provider)
+    sql = "select count(*) as c, sum(x) as s from t"
+    assert ctx.sql(sql).to_arrow_table().equals(_reference_result(sql))
+    assert any(p.is_file() for p in cache_dir.rglob("*"))
+    provider.close()
+
+
+def test_disk_path_constructs_from_pathlib_path(tmp_path):
+    # Runs without a matching host, unlike the query test above.
+    provider = _provider(disk_path=tmp_path, disk_capacity=1 << 26)
+    assert provider.schema == _table().schema
+    provider.close()
+
+
+def test_disk_path_rejects_non_path():
+    with pytest.raises(TypeError):
+        _provider(disk_path=42, disk_capacity=1 << 26)
+
+
 def test_schema_and_metadata():
     provider = _provider()
     assert provider.schema == _table().schema
