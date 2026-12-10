@@ -165,19 +165,17 @@ impl DatasetInner {
         &mut self,
         start_index: u64,
         from_start: bool,
-    ) -> Result<Option<Arc<AtomicU64>>, ArrowError> {
+    ) -> Result<Option<Arc<AtomicU64>>, CacheError> {
         self.reader_positions.retain(|w| w.strong_count() > 0);
         if let Bounding::Counted { max } = self.bounding
             && self.readers_created >= max
         {
-            return Err(ArrowError::InvalidArgumentError(format!(
-                "Maximum number of readers ({max}) has been reached"
-            )));
+            return Err(CacheError::ReaderCapReached { max });
         }
         if from_start && self.evicted_up_to > 0 {
-            return Err(ArrowError::InvalidArgumentError(
-                "Cannot create a from-start reader: earliest cached batch has been evicted".into(),
-            ));
+            return Err(CacheError::AlreadyEvicted {
+                first_available: self.evicted_up_to,
+            });
         }
         if self.bounding != Bounding::Unbounded {
             let pos = Arc::new(AtomicU64::new(start_index));
@@ -233,7 +231,7 @@ impl DatasetInner {
 }
 
 fn closed_err() -> ArrowError {
-    ArrowError::InvalidArgumentError("Dataset has been closed".into())
+    CacheError::Closed.into()
 }
 
 /// Result of one pull from the upstream, made while no lock is held.
@@ -393,6 +391,68 @@ pub struct CacheConfig {
     pub wait_hook: Option<WaitHook>,
 }
 
+/// Why [`StreamCache::reader`] could not create a reader.
+///
+/// Converts into [`ArrowError`]; the reader-registration variants become
+/// [`ArrowError::InvalidArgumentError`] with the same message.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum CacheError {
+    /// The cache has been closed.
+    Closed,
+    /// A [`Bounding::Counted`] cache already has `max` readers.
+    ReaderCapReached { max: u64 },
+    /// A from-start reader was requested after eviction began; batches
+    /// before `first_available` can no longer be replayed.
+    AlreadyEvicted { first_available: u64 },
+    /// Any other failure, such as an internal lock poisoned by a panic.
+    Arrow(ArrowError),
+}
+
+impl fmt::Display for CacheError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Closed => f.write_str("Dataset has been closed"),
+            Self::ReaderCapReached { max } => {
+                write!(f, "Maximum number of readers ({max}) has been reached")
+            }
+            Self::AlreadyEvicted { .. } => f.write_str(
+                "Cannot create a from-start reader: earliest cached batch has been evicted",
+            ),
+            Self::Arrow(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CacheError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Arrow(e) => Some(e),
+            Self::Closed | Self::ReaderCapReached { .. } | Self::AlreadyEvicted { .. } => None,
+        }
+    }
+}
+
+impl From<ArrowError> for CacheError {
+    fn from(e: ArrowError) -> Self {
+        Self::Arrow(e)
+    }
+}
+
+impl From<CacheError> for ArrowError {
+    fn from(e: CacheError) -> Self {
+        match e {
+            CacheError::Arrow(e) => e,
+            // Invalid-argument errors keep the messages and the Python
+            // exception type (`ValueError`) these failures had before
+            // `CacheError` existed.
+            other @ (CacheError::Closed
+            | CacheError::ReaderCapReached { .. }
+            | CacheError::AlreadyEvicted { .. }) => Self::InvalidArgumentError(other.to_string()),
+        }
+    }
+}
+
 /// A cache over a read-once record-batch stream that can be replayed by many
 /// independent [`StreamCacheReader`]s.
 ///
@@ -449,10 +509,10 @@ impl StreamCache {
     /// Creating a reader does not poll it.  Under [`Bounding::Sealed`] an
     /// unpolled reader is a *reservation*: it holds eviction back until it is
     /// polled past a batch or dropped.
-    pub fn reader(&self, from_start: bool) -> Result<StreamCacheReader, ArrowError> {
+    pub fn reader(&self, from_start: bool) -> Result<StreamCacheReader, CacheError> {
         let mut inner = self.shared.lock()?;
         if inner.closed {
-            return Err(closed_err());
+            return Err(CacheError::Closed);
         }
         let start_index = if from_start { 0 } else { inner.ingested_count };
         let position = inner.register_reader(start_index, from_start)?;
@@ -896,7 +956,7 @@ mod tests {
         let a = cache.reader(true).expect("a");
         let b = cache.reader(true).expect("b");
         let err = cache.reader(true).err().expect("third reader rejected");
-        assert!(matches!(err, ArrowError::InvalidArgumentError(_)));
+        assert!(matches!(err, CacheError::ReaderCapReached { max: 2 }));
         assert_eq!(collect(a), expected(4));
         assert_eq!(collect(b), expected(4));
         // Both readers finished and dropped, so every batch was evicted.
@@ -935,8 +995,31 @@ mod tests {
             reader.next(),
             Some(Err(ArrowError::InvalidArgumentError(_)))
         ));
-        assert!(cache.reader(true).is_err());
+        assert!(matches!(cache.reader(true), Err(CacheError::Closed)));
         assert!(cache.ingest_all().is_err());
+    }
+
+    #[test]
+    fn cache_error_converts_to_the_arrow_error_it_replaced() {
+        let cases = [
+            (CacheError::Closed, "Dataset has been closed"),
+            (
+                CacheError::ReaderCapReached { max: 2 },
+                "Maximum number of readers (2) has been reached",
+            ),
+            (
+                CacheError::AlreadyEvicted { first_available: 1 },
+                "Cannot create a from-start reader: earliest cached batch has been evicted",
+            ),
+        ];
+        for (err, msg) in cases {
+            assert!(
+                matches!(ArrowError::from(err), ArrowError::InvalidArgumentError(m) if m == msg)
+            );
+        }
+        let arrow = CacheError::Arrow(ArrowError::ComputeError("boom".into()));
+        assert!(std::error::Error::source(&arrow).is_some());
+        assert!(matches!(ArrowError::from(arrow), ArrowError::ComputeError(m) if m == "boom"));
     }
 
     #[test]
@@ -1356,7 +1439,10 @@ mod tests {
         assert_eq!(evicted_up_to(&cache), 1);
 
         let err = cache.reader(true).err().expect("from-start after eviction");
-        assert!(matches!(err, ArrowError::InvalidArgumentError(_)));
+        assert!(matches!(
+            err,
+            CacheError::AlreadyEvicted { first_available: 1 }
+        ));
         // A tail reader needs nothing evicted, so it is still allowed.
         assert!(cache.reader(false).is_ok());
     }

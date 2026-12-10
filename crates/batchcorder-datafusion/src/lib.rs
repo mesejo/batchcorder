@@ -41,7 +41,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use async_trait::async_trait;
-use batchcorder_core::{Bounding, StreamCache, StreamCacheReader};
+use batchcorder_core::{Bounding, CacheError, StreamCache, StreamCacheReader};
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::error::ArrowError;
 use datafusion::catalog::{Session, TableProvider};
@@ -129,9 +129,13 @@ impl fmt::Debug for TeeTableProvider {
 }
 
 /// Map a reader-creation failure to an error that says what to do about it.
-fn reader_error(e: ArrowError, during: &str) -> DataFusionError {
+/// Only a closed cache, the reader cap or an evicted start is the caller's to
+/// fix with a new provider; anything else is passed through as is.
+fn reader_error(e: CacheError, during: &str) -> DataFusionError {
     match e {
-        ArrowError::InvalidArgumentError(msg) => DataFusionError::Execution(format!(
+        msg @ (CacheError::Closed
+        | CacheError::ReaderCapReached { .. }
+        | CacheError::AlreadyEvicted { .. }) => DataFusionError::Execution(format!(
             "TeeTableProvider cannot add a scan {during}: {msg}. A tee provider \
              serves the scans planned before its first execution; register a \
              new provider per query, or build the cache with Bounding::Unbounded \
@@ -139,7 +143,7 @@ fn reader_error(e: ArrowError, during: &str) -> DataFusionError {
              hosts that link batchcorder-datafusion can add TeeFanoutRule to \
              the physical optimizer instead"
         )),
-        other => DataFusionError::from(other),
+        other => DataFusionError::from(ArrowError::from(other)),
     }
 }
 
@@ -251,7 +255,7 @@ impl TeePartition {
     /// Hold the cache at the start of the stream for as long as this
     /// partition lives, so re-executions can read from the start.  Fails
     /// once anything has been evicted.  Idempotent.
-    fn pin(&self) -> std::result::Result<(), ArrowError> {
+    fn pin(&self) -> std::result::Result<(), CacheError> {
         let mut pin = self.pin.lock().unwrap_or_else(PoisonError::into_inner);
         if pin.is_none() {
             *pin = Some(self.cache.reader(true)?);
@@ -326,4 +330,32 @@ pub fn sealed_provider(
     };
     let cache = StreamCache::try_new(upstream, schema, config)?;
     Ok(TeeTableProvider::new(cache))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEW_PROVIDER: &str = "register a new provider per query";
+
+    #[test]
+    fn reader_error_blames_the_provider_for_registration_failures() {
+        for e in [
+            CacheError::Closed,
+            CacheError::ReaderCapReached { max: 1 },
+            CacheError::AlreadyEvicted { first_available: 1 },
+        ] {
+            let msg = reader_error(e, "while planning").to_string();
+            assert!(msg.contains(NEW_PROVIDER), "{msg}");
+        }
+    }
+
+    #[test]
+    fn reader_error_passes_unrelated_errors_through() {
+        // Before `CacheError`, any invalid-argument error got the hint.
+        let e = CacheError::Arrow(ArrowError::InvalidArgumentError("unrelated".into()));
+        let msg = reader_error(e, "while planning").to_string();
+        assert!(!msg.contains(NEW_PROVIDER), "{msg}");
+        assert!(msg.contains("unrelated"), "{msg}");
+    }
 }
