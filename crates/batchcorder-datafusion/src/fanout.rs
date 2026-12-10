@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use batchcorder_core::CacheError;
 use datafusion::arrow::error::ArrowError;
 use datafusion::common::config::ConfigOptions;
 use datafusion::error::{DataFusionError, Result};
@@ -85,14 +86,38 @@ fn pin_rescanned(
     Ok(())
 }
 
-/// Only an eviction (or reader-cap) failure is the caller's to fix with a
-/// new provider; anything else is passed through as is.
-fn pin_error(e: ArrowError) -> DataFusionError {
+/// Only a closed cache, the reader cap or an evicted start is the caller's to
+/// fix with a new provider; anything else is passed through as is.
+fn pin_error(e: CacheError) -> DataFusionError {
     match e {
-        ArrowError::InvalidArgumentError(msg) => DataFusionError::Plan(format!(
+        msg @ (CacheError::Closed
+        | CacheError::ReaderCapReached { .. }
+        | CacheError::AlreadyEvicted { .. }) => DataFusionError::Plan(format!(
             "TeeFanoutRule cannot let a recursive query re-read a tee table: \
              {msg}. Register a new provider for this query"
         )),
-        other => DataFusionError::from(other),
+        other => DataFusionError::from(ArrowError::from(other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEW_PROVIDER: &str = "Register a new provider";
+
+    #[test]
+    fn pin_error_blames_the_provider_for_an_evicted_start() {
+        let msg = pin_error(CacheError::AlreadyEvicted { first_available: 1 }).to_string();
+        assert!(msg.contains(NEW_PROVIDER), "{msg}");
+    }
+
+    #[test]
+    fn pin_error_passes_unrelated_errors_through() {
+        // Before `CacheError`, any invalid-argument error got the hint.
+        let e = CacheError::Arrow(ArrowError::InvalidArgumentError("unrelated".into()));
+        let msg = pin_error(e).to_string();
+        assert!(!msg.contains(NEW_PROVIDER), "{msg}");
+        assert!(msg.contains("unrelated"), "{msg}");
     }
 }

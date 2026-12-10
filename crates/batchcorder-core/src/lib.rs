@@ -16,7 +16,8 @@ use arrow_array::RecordBatch;
 use arrow_schema::ArrowError;
 
 pub use dataset::{
-    Bounding, CacheConfig, DiskConfig, ParseBoundingError, StreamCache, StreamCacheReader,
+    Bounding, CacheConfig, CacheError, DiskConfig, ParseBoundingError, StreamCache,
+    StreamCacheReader,
 };
 pub use tier::{ParseWritePolicyError, WritePolicy};
 

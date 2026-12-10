@@ -22,7 +22,7 @@ use arrow_array::RecordBatchReader;
 use arrow_array::ffi_stream::RecordBatchStreamReader;
 use arrow_schema::ArrowError;
 use batchcorder_core::{
-    Bounding, CacheConfig, DiskConfig, StreamCache, Upstream, WaitHook, WritePolicy,
+    Bounding, CacheConfig, CacheError, DiskConfig, StreamCache, Upstream, WaitHook, WritePolicy,
 };
 use pyo3::exceptions::{PyIOError, PyMemoryError, PyValueError};
 use pyo3::prelude::*;
@@ -37,6 +37,18 @@ pub fn arrow_to_boundary(e: ArrowError) -> PyErr {
         ArrowError::InvalidArgumentError(msg) => PyValueError::new_err(msg),
         ArrowError::IoError(msg, _) => PyIOError::new_err(msg),
         _ => arrow_pyarrow::PyArrowException::new_err(e.to_string()),
+    }
+}
+
+/// Map a [`StreamCache::reader`] failure to a Python exception: a closed
+/// cache, a reader cap or an evicted start is a `ValueError`; anything else
+/// is mapped as by [`arrow_to_boundary`].
+pub fn cache_to_boundary(e: CacheError) -> PyErr {
+    match e {
+        e @ (CacheError::Closed
+        | CacheError::ReaderCapReached { .. }
+        | CacheError::AlreadyEvicted { .. }) => PyValueError::new_err(e.to_string()),
+        other => arrow_to_boundary(other.into()),
     }
 }
 

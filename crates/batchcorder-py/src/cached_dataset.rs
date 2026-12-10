@@ -23,8 +23,8 @@ use arrow_pyarrow::{IntoPyArrow, PyArrowType};
 use arrow_schema::{Schema, SchemaRef};
 use batchcorder_core::{Bounding, StreamCache, StreamCacheReader};
 use batchcorder_pyo3::{
-    arrow_to_boundary, arrow_to_py_err, build_cache, parse_disk_config, parse_write_policy,
-    without_gil,
+    arrow_to_boundary, arrow_to_py_err, build_cache, cache_to_boundary, parse_disk_config,
+    parse_write_policy, without_gil,
 };
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -199,7 +199,7 @@ impl PyCastingStreamCache {
         #[gen_stub(override_type(type_repr = "builtins.object | None", imports = ("builtins",)))]
         requested_schema: Option<Bound<'py, PyCapsule>>,
     ) -> PyResult<Bound<'py, PyCapsule>> {
-        let reader = without_gil(py, || self.cache.reader(true)).map_err(arrow_to_boundary)?;
+        let reader = without_gil(py, || self.cache.reader(true)).map_err(cache_to_boundary)?;
         let effective_schema: Option<Bound<'py, PyAny>> = if requested_schema.is_some() {
             requested_schema.map(|c| c.into_any())
         } else {
@@ -282,7 +282,7 @@ impl PyStreamCache {
     pub fn reader(&self, py: Python<'_>, from_start: bool) -> PyResult<PyStreamCacheReader> {
         without_gil(py, || self.cache.reader(from_start))
             .map(PyStreamCacheReader::new)
-            .map_err(arrow_to_boundary)
+            .map_err(cache_to_boundary)
     }
 
     pub fn __iter__(&self, py: Python<'_>) -> PyResult<PyStreamCacheReader> {
@@ -297,7 +297,7 @@ impl PyStreamCache {
         #[gen_stub(override_type(type_repr = "builtins.object | None", imports = ("builtins",)))]
         requested_schema: Option<Bound<'py, PyCapsule>>,
     ) -> PyResult<Bound<'py, PyCapsule>> {
-        let reader = without_gil(py, || self.cache.reader(true)).map_err(arrow_to_boundary)?;
+        let reader = without_gil(py, || self.cache.reader(true)).map_err(cache_to_boundary)?;
         PyStreamCacheReader::to_stream_pycapsule(py, reader, requested_schema.map(|c| c.into_any()))
     }
 
